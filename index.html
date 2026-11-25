@@ -174,6 +174,12 @@
   .quote::before{content:"\201C"; color:var(--accent); font-weight:700; margin-right:1px}
   .quote::after{content:"\201D"; color:var(--accent); font-weight:700; margin-left:1px}
   @media (prefers-reduced-motion: no-preference){ button{transition:transform .06s ease} button:active{transform:translateY(1px)} }
+  .ztime{font-size:12.5px; color:var(--ink); margin:0 0 12px}
+  .ztime b{color:var(--ink)}
+  .ztime .zc{color:var(--muted)}
+  .ztime button{font:inherit; color:inherit; border:0; background:none; padding:0; cursor:pointer; border-bottom:1px dotted var(--muted)}
+  .ztime button.now{border:0; color:var(--accent); text-decoration:underline; margin-left:8px}
+  .ztime input{font:400 12.5px var(--mono); border:1px solid var(--line); border-radius:3px; padding:0 4px; color:var(--ink)}
 </style>
 </head>
 <body>
@@ -190,7 +196,8 @@
     </div>
     <div class="body1" id="body1">
     <a class="srcbtn" href="https://www.bom.gov.au/aviation/charts/grid-point-forecasts/#" target="_blank" rel="noopener">Open BoM GPWT charts ↗</a>
-    <p class="hint">Copy <b>GPWT FORECASTS LOW-LEVEL <span class="sa">(SA)</span></b> image from BoM or NAIPS, then click the box below.</p>
+    <p class="ztime" id="ztime"></p>
+    <p class="hint">Copy <b>GPWT FORECASTS LOW-LEVEL</b> image from BoM or NAIPS, then click the box below.</p>
     <div class="drop" id="drop" tabindex="0" role="button" aria-label="Click to paste the GPWT chart from the clipboard">
       <b>Click to paste chart</b>
       <span>or <kbd>⌘</kbd> <kbd>V</kbd> / <kbd>Ctrl</kbd> <kbd>V</kbd> &nbsp;·&nbsp; drop an image &nbsp;·&nbsp; <a href="#" class="pickfile" id="pickfile">choose a file</a></span>
@@ -1414,6 +1421,54 @@ $("editToggle").addEventListener("click", function(){ setEdit(!state.edit); });
 $("change").addEventListener("click", function(){ fold(false); $("drop").focus(); });
 $("mComb").addEventListener("click", function(){ state.combined = true; refresh(); });
 $("mSep").addEventListener("click", function(){ state.combined = false; refresh(); });
+
+/* ---------- which chart to use: valid every 3 h from 00Z ---------- */
+var zPlan = null;                                   // null = now, otherwise a planned local time (Date)
+function pad2(n){ return String(n).padStart(2, "0"); }
+function tzName(d){
+  try {
+    var p = new Intl.DateTimeFormat("en-AU", { timeZoneName: "short" }).formatToParts(d)
+      .filter(function(x){ return x.type === "timeZoneName"; })[0];
+    return p ? p.value : "";
+  } catch (e){ return ""; }
+}
+function chartsFor(d){                              // within 1 h of a chart: that one; middle hour: both
+  var m = d.getUTCHours() * 60 + d.getUTCMinutes(), base = Math.floor(m / 180) * 180, off = m - base;
+  function z(x){ return pad2(((x / 60) % 24 + 24) % 24) + "Z"; }
+  if (off < 60) return [z(base)];
+  if (off >= 120) return [z(base + 180)];
+  return [z(base), z(base + 180)];
+}
+function drawZtime(){
+  var d = zPlan || new Date(), el = $("ztime");
+  var zt = pad2(d.getUTCHours()) + pad2(d.getUTCMinutes()) + "Z";
+  var lt = pad2(d.getHours()) + pad2(d.getMinutes()) + (tzName(d) ? tzName(d) : "");
+  el.innerHTML = 'Use <span class="sa">SA</span> ' + chartsFor(d).map(function(c){ return "<b>" + c + "</b>"; }).join(" or ") +
+    ' chart <span class="zc">(' + (zPlan ? "departure " : "current time ") +
+    '<button type="button" id="zedit" title="Tap to plan for your departure time">' + zt + " " + lt + "</button>)</span>" +
+    (zPlan ? '<button type="button" class="now" id="znow">back to now</button>' : "");
+  $("zedit").addEventListener("click", function(){
+    var inp = document.createElement("input"); inp.type = "time"; inp.value = pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+    inp.setAttribute("aria-label", "Departure time, local");
+    $("zedit").replaceWith(inp); inp.focus();
+    var fin = false;
+    function done(){
+      if (fin) return; fin = true;
+      var t = /^(\d\d):(\d\d)$/.exec(inp.value);
+      if (t){
+        var now = new Date(), p = new Date(now); p.setHours(+t[1], +t[2], 0, 0);
+        if (now - p > 3 * 3600e3) p.setDate(p.getDate() + 1);     // an earlier clock time means tomorrow
+        zPlan = p;
+      }
+      drawZtime();
+    }
+    inp.addEventListener("blur", done);
+    inp.addEventListener("keydown", function(e){ if (e.key === "Enter") inp.blur(); });
+  });
+  if ($("znow")) $("znow").addEventListener("click", function(){ zPlan = null; drawZtime(); });
+}
+drawZtime();
+setInterval(function(){ if (!zPlan && !document.querySelector("#ztime input")) drawZtime(); }, 30000);
 </script>
 </body>
 </html>
